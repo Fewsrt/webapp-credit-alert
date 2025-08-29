@@ -1,103 +1,278 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import React, { useState, useEffect } from 'react';
+import {
+  Card,
+  CardContent,
+  Typography,
+  TextField,
+  Autocomplete,
+  Button,
+  Box,
+  Alert,
+  Snackbar,
+  CircularProgress,
+} from '@mui/material';
+import { Send as SendIcon } from '@mui/icons-material';
+import { useForm, Controller } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { format } from 'date-fns';
+import { th } from 'date-fns/locale';
+
+import { TransactionTable } from '@/components/TransactionTable';
+import { getActiveLineUsers } from '@/lib/firebaseClient';
+import { sendFlexMessage } from '@/lib/api';
+import { LineUser, Transaction, BillingFormData } from '@/types';
+
+const billingFormSchema = z.object({
+  userId: z.string().min(1, 'กรุณาเลือกผู้รับ'),
+  statementMonth: z.string().min(1, 'กรุณาระบุเดือน'),
+  transactionData: z
+    .array(
+      z.object({
+        transaction: z.string().min(1, 'กรุณาระบุรายการ'),
+        amount: z.number().min(0, 'จำนวนเงินต้องไม่ติดลบ'),
+      })
+    )
+    .min(1, 'ต้องมีรายการอย่างน้อย 1 รายการ'),
+});
+
+type BillingFormSchema = z.infer<typeof billingFormSchema>;
+
+export default function BillingPage() {
+  const [lineUsers, setLineUsers] = useState<LineUser[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [snackbar, setSnackbar] = useState<{
+    open: boolean;
+    message: string;
+    severity: 'success' | 'error' | 'info';
+  }>({
+    open: false,
+    message: '',
+    severity: 'info',
+  });
+
+  const {
+    control,
+    handleSubmit,
+    setValue,
+    watch,
+    formState: { errors, isValid },
+    reset,
+  } = useForm<BillingFormSchema>({
+    resolver: zodResolver(billingFormSchema),
+    defaultValues: {
+      userId: '',
+      statementMonth: format(new Date(), 'yyyy-MM'),
+      transactionData: [{ transaction: '', amount: 0 }],
+    },
+    mode: 'onChange',
+  });
+
+  const watchedTransactions = watch('transactionData');
+
+  useEffect(() => {
+    const fetchLineUsers = async () => {
+      try {
+        setUsersLoading(true);
+        const users = await getActiveLineUsers();
+        setLineUsers(users);
+      } catch (error) {
+        console.error('Error fetching line users:', error);
+        setSnackbar({
+          open: true,
+          message: 'ไม่สามารถโหลดรายชื่อผู้ใช้ได้',
+          severity: 'error',
+        });
+      } finally {
+        setUsersLoading(false);
+      }
+    };
+
+    fetchLineUsers();
+  }, []);
+
+  const handleTransactionsChange = (transactions: Transaction[]) => {
+    setValue('transactionData', transactions, { shouldValidate: true });
+  };
+
+  const onSubmit = async (data: BillingFormData) => {
+    try {
+      setLoading(true);
+      const response = await sendFlexMessage(data);
+
+      if (response.success) {
+        setSnackbar({
+          open: true,
+          message: response.message || 'ส่งบิลสำเร็จ',
+          severity: 'success',
+        });
+        reset();
+      } else {
+        setSnackbar({
+          open: true,
+          message: response.error || 'เกิดข้อผิดพลาด',
+          severity: 'error',
+        });
+      }
+    } catch (error) {
+      console.error('Error submitting form:', error);
+      setSnackbar({
+        open: true,
+        message: 'เกิดข้อผิดพลาดในการส่งบิล',
+        severity: 'error',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCloseSnackbar = () => {
+    setSnackbar((prev) => ({ ...prev, open: false }));
+  };
+
+  const currentMonth = format(new Date(), 'MMMM yyyy', { locale: th });
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <Box 
+      sx={{ 
+        py: 4,
+        display: 'flex',
+        justifyContent: 'center',
+        width: '100%'
+      }}
+    >
+      <Box maxWidth="md" sx={{ width: '100%' }}>
+        <Typography
+          variant="h4"
+          component="h1"
+          gutterBottom
+          textAlign="center"
+          color="primary"
+        >
+          สร้างบิลยอดเรียกเก็บเงิน
+        </Typography>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+        <Card sx={{ mt: 3 }}>
+          <CardContent sx={{ p: 4 }}>
+            <form onSubmit={handleSubmit(onSubmit)}>
+              <Box display="flex" flexDirection="column" gap={3}>
+                {/* LINE User Selection */}
+                <Controller
+                  name="userId"
+                  control={control}
+                  render={({ field }) => (
+                    <Autocomplete
+                      options={lineUsers}
+                      getOptionLabel={(option) =>
+                        `${option.displayName} (${option.userId})`
+                      }
+                      isOptionEqualToValue={(option, value) =>
+                        option.userId === value.userId
+                      }
+                      value={
+                        lineUsers.find((user) => user.userId === field.value) ||
+                        null
+                      }
+                      onChange={(_, newValue) =>
+                        field.onChange(newValue?.userId || '')
+                      }
+                      loading={usersLoading}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="ส่งหา (LINE)"
+                          placeholder="ค้นหาชื่อผู้ใช้..."
+                          error={!!errors.userId}
+                          helperText={errors.userId?.message}
+                          InputProps={{
+                            ...params.InputProps,
+                            endAdornment: (
+                              <>
+                                {usersLoading ? (
+                                  <CircularProgress color="inherit" size={20} />
+                                ) : null}
+                                {params.InputProps.endAdornment}
+                              </>
+                            ),
+                          }}
+                        />
+                      )}
+                    />
+                  )}
+                />
+
+                {/* Statement Month */}
+                <Controller
+                  name="statementMonth"
+                  control={control}
+                  render={({ field }) => (
+                    <TextField
+                      {...field}
+                      label="ประจำเดือน"
+                      type="month"
+                      fullWidth
+                      error={!!errors.statementMonth}
+                      helperText={
+                        errors.statementMonth?.message ||
+                        `เดือนปัจจุบัน: ${currentMonth}`
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                  )}
+                />
+
+                {/* Transaction Table */}
+                <Controller
+                  name="transactionData"
+                  control={control}
+                  render={({ field }) => (
+                    <TransactionTable
+                      transactions={field.value}
+                      onTransactionsChange={handleTransactionsChange}
+                    />
+                  )}
+                />
+
+                {/* Submit Button */}
+                <Button
+                  type="submit"
+                  variant="contained"
+                  size="large"
+                  startIcon={
+                    loading ? <CircularProgress size={20} /> : <SendIcon />
+                  }
+                  disabled={
+                    loading || !isValid || watchedTransactions.length === 0
+                  }
+                  sx={{ mt: 2, py: 1.5 }}
+                >
+                  {loading
+                    ? 'กำลังส่ง...'
+                    : `ส่งบิลไป LINE (${watchedTransactions.length} รายการ)`}
+                </Button>
+              </Box>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Snackbar
+          open={snackbar.open}
+          autoHideDuration={6000}
+          onClose={handleCloseSnackbar}
+          anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        >
+          <Alert
+            onClose={handleCloseSnackbar}
+            severity={snackbar.severity}
+            sx={{ width: '100%' }}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+            {snackbar.message}
+          </Alert>
+        </Snackbar>
+      </Box>
+    </Box>
   );
 }

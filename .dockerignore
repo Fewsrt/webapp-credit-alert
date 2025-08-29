@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+README.md
+.gitignore
+.eslintrc.json
+.prettierrc
+deploy.sh
+docker-compose.yml
+Dockerfile
